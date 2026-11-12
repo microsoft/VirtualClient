@@ -26,6 +26,21 @@ namespace VirtualClient.Actions
     [Category("Unit")]
     public class SpecCpu2026ExecutorTests : MockFixture
     {
+        [TestCase("x64")]
+        [TestCase("arm64")]
+        public void SpecCpu2026LinuxTemplateSupportsOptionalAffinity(string architecture)
+        {
+            string configurationPath = Path.Combine(
+                Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location),
+                "SPEC",
+                $"vc-linux-{architecture}-2026.cfg");
+            string[] configurationLines = System.IO.File.ReadAllLines(configurationPath);
+
+            Assert.AreEqual(1, configurationLines.Count(line => line.Trim() == "intrate,fprate:"));
+            Assert.IsFalse(configurationLines.Any(line => line.TrimStart().StartsWith("submit =", StringComparison.OrdinalIgnoreCase)));
+            Assert.IsFalse(configurationLines.Any(line => line.TrimStart().StartsWith("bind =", StringComparison.OrdinalIgnoreCase)));
+        }
+
         [Test]
         public void SpecCpuStateIsSerializeable()
         {
