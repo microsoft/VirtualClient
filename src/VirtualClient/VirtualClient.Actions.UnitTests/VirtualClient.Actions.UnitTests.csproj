@@ -34,6 +34,10 @@
 		<None Update="SPEC\mockspeccpu.cfg">
 			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
 		</None>
+		<None Include="..\VirtualClient.Actions\SPECcpu\vc-linux-*-2026.cfg">
+			<Link>SPEC\%(Filename)%(Extension)</Link>
+			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
 	</ItemGroup>
 
 	<!--
