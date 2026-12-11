@@ -5,7 +5,7 @@ namespace VirtualClient.Monitors
 {
     using System;
     using System.Collections.Generic;
-    using System.Globalization;
+    using System.ComponentModel;
     using System.IO;
     using System.IO.Abstractions;
     using System.Linq;
@@ -30,6 +30,7 @@ namespace VirtualClient.Monitors
     public class FileUploadMonitor : VirtualClientComponent
     {
         private IFileSystem fileSystem;
+        private ISystemManagement systemManagement;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="FileUploadMonitor"/> class.
@@ -38,6 +39,7 @@ namespace VirtualClient.Monitors
             : base(dependencies, parameters)
         {
             this.fileSystem = this.Dependencies.GetService<IFileSystem>();
+            this.systemManagement = this.Dependencies.GetService<ISystemManagement>();
             this.ProcessingIntervalWaitTime = TimeSpan.FromSeconds(3);
         }
 
@@ -171,8 +173,8 @@ namespace VirtualClient.Monitors
                         {
                             try
                             {
-                                bool deleteFile = false;
                                 bool includeManifest = false;
+                                bool deleteOnUpload = false;
                                 string uploadDescriptorContent = await this.fileSystem.File.ReadAllTextAsync(uploadDescriptorFile, CancellationToken.None);
                                 FileUploadDescriptor descriptor = uploadDescriptorContent.FromJson<FileUploadDescriptor>();
 
@@ -185,56 +187,42 @@ namespace VirtualClient.Monitors
                                     continue;
                                 }
 
-                                try
+                                // The 'DeleteOnUpload' parameter can be defined at the individual profile component
+                                // level or on the command line (e.g. --parameters="DeleteOnUpload=true"). The command line
+                                // parameter takes precedence overriding individual component parameters.
+                                if (this.DeleteOnUpload != null)
                                 {
-                                    // The 'DeleteOnUpload' parameter can be defined at the individual profile component
-                                    // level or on the command line (e.g. --parameters="DeleteOnUpload=true"). The command line
-                                    // parameter takes precedence overriding individual component parameters.
-                                    if (this.DeleteOnUpload != null)
-                                    {
-                                        deleteFile = this.DeleteOnUpload.Value;
-                                    }
-                                    else
-                                    {
-                                        deleteFile = descriptor.DeleteOnUpload;
-                                    }
-
-                                    // The 'DeleteOnUpload' parameter can be defined at the individual profile component
-                                    // level or on the command line (e.g. --parameters="IncludeManifestOnUpload=true"). The command line
-                                    // parameter takes precedence overriding individual component parameters.
-                                    if (this.IncludeManifestOnUpload != null)
-                                    {
-                                        includeManifest = this.IncludeManifestOnUpload.Value;
-                                    }
-                                    else
-                                    {
-                                        includeManifest = descriptor.IncludeManifest;
-                                    }
-
-                                    await this.UploadFileAsync(
-                                        blobManager, 
-                                        this.fileSystem,
-                                        descriptor, 
-                                        CancellationToken.None, 
-                                        includeManifest: includeManifest);
-
-                                    await this.fileSystem.File.DeleteAsync(uploadDescriptorFile);
+                                    deleteOnUpload = this.DeleteOnUpload.Value;
                                 }
-                                catch (Exception exc)
+                                else
                                 {
-                                    this.Logger.LogMessage(
-                                        $"{this.TypeName}.UploadFileError",
-                                        LogLevel.Warning,
-                                        telemetryContext.Clone().AddError(exc).AddContext("fileDescriptor", descriptor));
-
-                                    throw;
+                                    deleteOnUpload = descriptor.DeleteOnUpload;
                                 }
-                                finally
+
+                                // The 'IncludeManifestOnUpload' parameter can be defined at the individual profile component
+                                // level or on the command line (e.g. --parameters="IncludeManifestOnUpload=true"). The command line
+                                // parameter takes precedence overriding individual component parameters.
+                                if (this.IncludeManifestOnUpload != null)
                                 {
-                                    if (deleteFile)
-                                    {
-                                        await this.fileSystem.File.DeleteAsync(descriptor.FilePath);
-                                    }
+                                    includeManifest = this.IncludeManifestOnUpload.Value;
+                                }
+                                else
+                                {
+                                    includeManifest = descriptor.IncludeManifest;
+                                }
+
+                                await this.UploadFileAsync(
+                                    blobManager,
+                                    this.fileSystem,
+                                    descriptor,
+                                    CancellationToken.None,
+                                    includeManifest: includeManifest);
+
+                                await this.fileSystem.File.DeleteAsync(uploadDescriptorFile);
+
+                                if (deleteOnUpload)
+                                {
+                                    await this.fileSystem.File.DeleteAsync(descriptor.FilePath);
                                 }
                             }
                             catch (JsonSerializationException)
@@ -242,10 +230,13 @@ namespace VirtualClient.Monitors
                                 // Invalid file in the directory.
                                 await this.fileSystem.File.DeleteAsync(uploadDescriptorFile);
                             }
-                            catch (IOException exc) when (exc.Message.Contains("being used by another process", StringComparison.OrdinalIgnoreCase))
+                            catch (IOException exc) when (exc.Message.Contains("permission denied", StringComparison.OrdinalIgnoreCase))
                             {
-                                // It is common that there will be read/write access errors at certain times while
-                                // upload request files are being created at the same time as attempts to read. 
+                                // await this.fileSystem.File.DeleteAsync(uploadDescriptorFile);
+                            }
+                            catch (UnauthorizedAccessException)
+                            {
+                                // await this.fileSystem.File.DeleteAsync(uploadDescriptorFile);
                             }
                             catch
                             {

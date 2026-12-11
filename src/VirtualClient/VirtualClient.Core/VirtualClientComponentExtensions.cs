@@ -27,7 +27,7 @@ namespace VirtualClient
     /// </summary>
     public static class VirtualClientComponentExtensions
     {
-        private static readonly IAsyncPolicy FileSystemAccessRetryPolicy = Policy.Handle<IOException>()
+        private static readonly IAsyncPolicy FileSystemAccessRetryPolicy = Policy.Handle<Exception>(e => e is IOException || e is UnauthorizedAccessException)
             .WaitAndRetryAsync(5, (retries) => TimeSpan.FromSeconds(retries + 1));
 
         /// <summary>
@@ -592,48 +592,69 @@ namespace VirtualClient
                         // be 0 bytes in size.
                         if (file.Length > 0)
                         {
-                            using (var uploadStream = new FileStream(descriptor.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                            EventContext relatedContext = telemetryContext != null ? telemetryContext.Clone() : EventContext.Persisted();
+
+                            try
                             {
-                                if (uploadStream.Length > 0)
+                                relatedContext.AddContext("file", file.FullName)
+                                    .AddContext("blobContainer", descriptor.ContainerName)
+                                    .AddContext("blobName", descriptor.BlobName)
+                                    .AddContext("contentEncoding", descriptor.ContentEncoding)
+                                    .AddContext("contentType", descriptor.ContentType)
+                                    .AddContext("manifest", descriptor.Manifest);
+
+                                using (var uploadStream = new FileStream(descriptor.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read))
                                 {
-                                    EventContext relatedContext = (telemetryContext != null ? telemetryContext.Clone() : EventContext.Persisted())
-                                        .AddContext("file", file.FullName)
-                                        .AddContext("blobContainer", descriptor.ContainerName)
-                                        .AddContext("blobName", descriptor.BlobName)
-                                        .AddContext("contentEncoding", descriptor.ContentEncoding)
-                                        .AddContext("contentType", descriptor.ContentType)
-                                        .AddContext("manifest", descriptor.Manifest);
-
-                                    await component.Logger.LogMessageAsync($"{component.TypeName}.UploadFile", relatedContext, async () =>
+                                    if (uploadStream.Length > 0)
                                     {
-                                        BlobDescriptor fileDescriptor = descriptor.ToBlobDescriptor();
-                                        await blobManager.UploadBlobAsync(fileDescriptor, uploadStream, cancellationToken, component.Metadata);
-
-                                        if (includeManifest && descriptor.Manifest?.Any() == true)
+                                        await component.Logger.LogMessageAsync($"{component.TypeName}.UploadFile", relatedContext, async () =>
                                         {
-                                            BlobDescriptor manifestDescriptor = descriptor.ToBlobManifestDescriptor(out Stream manifestStream);
-                                            using (manifestStream)
+                                            BlobDescriptor fileDescriptor = descriptor.ToBlobDescriptor();
+                                            await blobManager.UploadBlobAsync(fileDescriptor, uploadStream, cancellationToken, component.Metadata);
+
+                                            if (includeManifest && descriptor.Manifest?.Any() == true)
                                             {
-                                                await blobManager.UploadBlobAsync(manifestDescriptor, manifestStream, cancellationToken);
+                                                BlobDescriptor manifestDescriptor = descriptor.ToBlobManifestDescriptor(out Stream manifestStream);
+                                                using (manifestStream)
+                                                {
+                                                    await blobManager.UploadBlobAsync(manifestDescriptor, manifestStream, cancellationToken);
+                                                }
                                             }
-                                        }
-                                    });
+                                        });
+                                    }
                                 }
+                            }
+                            catch (IOException exc) when (exc.Message.Contains("permission denied", StringComparison.OrdinalIgnoreCase))
+                            {
+                                // File or directory permissions are preventing access to read the file.
+                                await VirtualClientComponentExtensions.ResetPermissionsAsync(
+                                    component, 
+                                    descriptor.FilePath, 
+                                    relatedContext);
+
+                                throw;
+                            }
+                            catch (UnauthorizedAccessException)
+                            {
+                                // File or directory permissions are preventing access to read the file.
+                                await VirtualClientComponentExtensions.ResetPermissionsAsync(
+                                    component,
+                                    descriptor.FilePath,
+                                    relatedContext);
+
+                                throw;
                             }
                         }
                     }
                 });
-            }
-            catch (IOException exc) when (exc.Message.Contains("being used by another process", StringComparison.OrdinalIgnoreCase))
-            {
-                // The blob upload could fail often. We skip it and we will pick it up on next iteration.
             }
             catch (Exception exc)
             {
                 // Do not crash the file upload thread if we hit issues trying to upload to the blob store or
                 // in accessing/deleting files on the file system. The logging logic will catch the details of
                 // the failures and they may be transient.
-                component.Logger.LogMessage($"{component.TypeName}.UploadFileFailure", LogLevel.Error, EventContext.Persisted().AddError(exc));
+                component.Logger.LogMessage($"{component.TypeName}.UploadFileFailure", LogLevel.Error, EventContext.Persisted().AddError(exc, withCallStack: true));
+                throw;
             }
         }
 
@@ -663,6 +684,19 @@ namespace VirtualClient
             {
                 await component.UploadFileAsync(blobManager, fileSystem, descriptor, cancellationToken, includeManifest, retryPolicy, telemetryContext);
             }
+        }
+
+        private static Task ResetPermissionsAsync(VirtualClientComponent component, string filePath, EventContext telemetryContext)
+        {
+            ISystemManagement systemManagement = component.Dependencies.GetService<ISystemManagement>();
+            string directory = systemManagement.FileSystem.Path.GetDirectoryName(filePath);
+
+            return systemManagement.SetFullPermissionsAsync(
+                directory, 
+                component.Platform, 
+                telemetryContext ?? EventContext.None, 
+                CancellationToken.None, 
+                owner: Environment.UserName);
         }
 
         private static bool TryGetBlobStore(IServiceCollection dependencies, string storeName, out IBlobManager store)
