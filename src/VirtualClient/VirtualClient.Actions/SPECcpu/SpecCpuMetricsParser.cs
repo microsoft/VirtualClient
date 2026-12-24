@@ -105,20 +105,33 @@ namespace VirtualClient.Actions
             }
 
             string benchmark = metric.Groups["benchmark"].Value;
-            DateTime? baseEndTime = GetRawEndTime(rawResults, benchmark, "base") ?? GetLogEndTime(log, benchmark, "base");
+            DateTime? endTime = null;
 
-            // Case 1: Base score.
             if (metric.Groups["tuning"].Value == "base")
             {
-                return baseEndTime;
+                // Base score: 1. raw results, 2. log.
+                endTime = GetRawEndTime(rawResults, benchmark, "base");
+                if (endTime == null)
+                {
+                    endTime = GetLogEndTime(log, benchmark, "base");
+                }
+            }
+            else
+            {
+                // Peak score: 1. raw results, 2. base score's time if peak reused the base result, 3. log.
+                endTime = GetRawEndTime(rawResults, benchmark, "peak");
+                if (endTime == null && PeakReusesBase(rawResults, benchmark))
+                {
+                    endTime = GetBenchmarkEndTime($"SPECcpu-base-{benchmark}", rawResults, log);
+                }
+
+                if (endTime == null)
+                {
+                    endTime = GetLogEndTime(log, benchmark, "peak");
+                }
             }
 
-            // Case 2: Peak score. 'basepeak: 1' means that peak was not run and the base result was reused.
-            bool peakReusesBase = Regex.IsMatch(rawResults, $@"\.{RawName(benchmark)}\.base\.\d+\.basepeak:\s*1\b");
-
-            return GetRawEndTime(rawResults, benchmark, "peak")
-                ?? (peakReusesBase ? baseEndTime : null)
-                ?? GetLogEndTime(log, benchmark, "peak");
+            return endTime;
         }
 
         /// <inheritdoc/>
@@ -166,6 +179,13 @@ namespace VirtualClient.Actions
 
         // e.g. 502.gcc_r is written as 502_gcc_r in the raw results.
         private static string RawName(string benchmark) => benchmark.Replace('.', '_');
+
+        // 'basepeak: 1' means that peak was not run and the base result was reused. Example:
+        // spec.cpu2017.results.502_gcc_r.base.000.basepeak: 1
+        private static bool PeakReusesBase(string rawResults, string benchmark)
+        {
+            return Regex.IsMatch(rawResults, $@"\.{RawName(benchmark)}\.base\.\d+\.basepeak:\s*1\b");
+        }
 
         // Latest iteration in the raw results (SPECrate only), in Unix seconds. Example:
         // spec.cpu2017.results.503_bwaves_r.base.000.rate_end: 1708727981.03148
