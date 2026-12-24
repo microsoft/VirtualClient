@@ -1,0 +1,4 @@
+Copy 0 of 500.perlbench_r (base refrate) run 2 finished at 2026-08-22 09:00:00. Total elapsed time: 757.123
+Copy 0 of 502.gcc_r (base refrate) run 1 finished at 2026-08-22 09:15:01. Total elapsed time: 633.908
+Copy 1 of 502.gcc_r (base refrate) run 1 finished at 2026-08-22 09:15:02. Total elapsed time: 634.102
+Copy 0 of 505.mcf_r (base train) run 1 finished at 2026-08-22 09:16:00. Total elapsed time: 2.023
