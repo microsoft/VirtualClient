@@ -1,0 +1,8 @@
+Running (#1) 600.perlbench_s refspeed (ref) base mytest-m64 (1 copy) [2026-07-22 05:15:01]
+Start command: 2026-07-22 05:15:01 (1784697301.10245)
+Stop command: 2026-07-22 05:18:24 (1784697504.53961)
+Workload elapsed time (copy 0 workload 1) = 203.437471 seconds
+Copy 0 of 600.perlbench_s (base refspeed) run 1 finished at 2026-07-22 05:18:24. Total elapsed time: 203.437471
+Copy 0 of 600.perlbench_s (base refspeed) run 2 finished at 2026-07-22 05:31:50. Total elapsed time: 206.906012
+Copy 0 of 600.perlbench_s (peak train) run 1 finished at 2026-07-22 05:40:00. Total elapsed time: 12.000000
+Copy 0 of 600.perlbench_s (peak refspeed) run 1 finished at 2026-07-22 05:58:10. Total elapsed time: 204.299832

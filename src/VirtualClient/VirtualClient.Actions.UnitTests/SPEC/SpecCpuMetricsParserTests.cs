@@ -19,6 +19,19 @@ namespace VirtualClient.Actions
         private string rawText;
         private SpecCpuMetricsParser testParser;
 
+        [Test]
+        public void SpecCpuMetricsParserReadsSpeedCompletionTimesFromRuncpuLog()
+        {
+            string log = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "test_examples", "SpecCpu", "SpecCpuSpeedCompletionExample.log"));
+
+            Assert.AreEqual(
+                new DateTime(2026, 7, 22, 5, 31, 50, DateTimeKind.Local).ToUniversalTime(),
+                SpecCpuMetricsParser.GetBenchmarkEndTime("SPECcpu-base-600.perlbench_s", string.Empty, log));
+            Assert.AreEqual(
+                new DateTime(2026, 7, 22, 5, 58, 10, DateTimeKind.Local).ToUniversalTime(),
+                SpecCpuMetricsParser.GetBenchmarkEndTime("SPECcpu-peak-600.perlbench_s", string.Empty, log));
+        }
+
         [TestCase(
             "SpecCpu2026RateBaseExample.csv",
             2,

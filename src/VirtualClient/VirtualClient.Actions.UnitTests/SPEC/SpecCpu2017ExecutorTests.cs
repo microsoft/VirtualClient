@@ -919,6 +919,107 @@ namespace VirtualClient.Actions
             StringAssert.Contains($"--config {expectedConfig}", metadata["toolArguments"].ToString());
         }
 
+        [TestCase("csv")]
+        [TestCase("txt")]
+        public async Task SpecCpu2017ExecutorLogsBenchmarkCompletionTimesFromSpecResults(string extension)
+        {
+            this.SetupLinux();
+            this.SetupInstalledAffinityRun(string.Empty);
+            this.mockFixture.Parameters[nameof(SpecCpuExecutor.Scenario)] = "ExecuteSPECBenchmark";
+            this.mockFixture.Parameters[nameof(SpecCpuExecutor.FeatureFlag)] = extension == "csv" ? "UseCsvResults" : "UseTextResults";
+            string examples = Path.Combine(AppContext.BaseDirectory, "test_examples", "SpecCpu");
+            string resultDirectory = this.mockFixture.Combine(this.mockPackage.Path, "result");
+            string resultFile = this.mockFixture.Combine(resultDirectory, $"CPU2017.001.intrate.{extension}");
+            string rawFile = this.mockFixture.Combine(resultDirectory, "CPU2017.001.intrate.rsf");
+            string logFile = this.mockFixture.Combine(resultDirectory, "CPU2017.001.log");
+
+            this.mockFixture.Directory.Setup(dir => dir.GetFiles(resultDirectory, $"CPU2017.*.{extension}", SearchOption.TopDirectoryOnly))
+                .Returns(new[] { resultFile });
+            this.mockFixture.Directory.Setup(dir => dir.GetFiles(resultDirectory, "CPU2017.*.log", SearchOption.TopDirectoryOnly))
+                .Returns(new[] { logFile });
+            this.mockFixture.File.Setup(f => f.ReadAllTextAsync(resultFile, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(File.ReadAllText(Path.Combine(examples, $"SpecCpuIntRateExample.{extension}")));
+            this.mockFixture.File.Setup(f => f.ReadAllTextAsync(rawFile, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(File.ReadAllText(Path.Combine(examples, "SpecCpuCompletionExample.rsf")));
+            this.mockFixture.File.Setup(f => f.ReadAllTextAsync(logFile, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(File.ReadAllText(Path.Combine(examples, "SpecCpuCompletionExample.log")));
+
+            DateTime suiteEndTime = new DateTime(2026, 8, 22, 12, 0, 0, DateTimeKind.Utc);
+            this.mockFixture.ProcessManager.OnCreateProcess = (exe, arguments, workingDir) => new InMemoryProcess
+            {
+                StartInfo = new ProcessStartInfo { FileName = exe, Arguments = arguments },
+                ExitCode = 0,
+                ExitTime = suiteEndTime,
+                OnStart = () => true,
+                OnHasExited = () => true
+            };
+
+            using (TestSpecCpu2017Executor executor = new TestSpecCpu2017Executor(this.mockFixture.Dependencies, this.mockFixture.Parameters))
+            {
+                await executor.ExecuteAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+
+            Dictionary<string, DateTime> endTimes = this.mockFixture.Logger
+                .Where(entry => entry.Item2.Name == "SPECcpu.ScenarioResult")
+                .Select(entry => ((EventContext)entry.Item3).Properties)
+                .ToDictionary(properties => (string)properties["metricName"], properties => (DateTime)properties["scenarioEndTime"]);
+
+            Assert.AreEqual(DateTime.UnixEpoch.AddSeconds(1787398800).AddTicks(1234560), endTimes["SPECcpu-base-500.perlbench_r"]);
+            Assert.AreEqual(DateTime.UnixEpoch.AddSeconds(1787402400).AddTicks(9876500), endTimes["SPECcpu-peak-500.perlbench_r"]);
+            Assert.AreEqual(new DateTime(2026, 8, 22, 9, 15, 2, DateTimeKind.Local).ToUniversalTime(), endTimes["SPECcpu-base-502.gcc_r"]);
+            Assert.AreEqual(endTimes["SPECcpu-base-502.gcc_r"], endTimes["SPECcpu-peak-502.gcc_r"]);
+            Assert.AreEqual(suiteEndTime, endTimes["SPECcpu-base-505.mcf_r"]);
+            Assert.AreEqual(suiteEndTime, endTimes["SPECrate(R)2017_int_base"]);
+        }
+
+        [TestCase("csv")]
+        [TestCase("txt")]
+        public async Task SpecCpu2017ExecutorLogsSpeedBenchmarkCompletionTimesFromRuncpuLog(string extension)
+        {
+            this.SetupLinux();
+            this.SetupInstalledAffinityRun(string.Empty);
+            this.mockFixture.Parameters[nameof(SpecCpuExecutor.Scenario)] = "ExecuteSPECBenchmark";
+            this.mockFixture.Parameters[nameof(SpecCpuExecutor.FeatureFlag)] = extension == "csv" ? "UseCsvResults" : "UseTextResults";
+            string examples = Path.Combine(AppContext.BaseDirectory, "test_examples", "SpecCpu");
+            string resultDirectory = this.mockFixture.Combine(this.mockPackage.Path, "result");
+            string resultFile = this.mockFixture.Combine(resultDirectory, $"CPU2017.001.intspeed.{extension}");
+            string logFile = this.mockFixture.Combine(resultDirectory, "CPU2017.001.log");
+
+            // SPECspeed raw results contain no completion timestamps, so they come from the runcpu log.
+            this.mockFixture.Directory.Setup(dir => dir.GetFiles(resultDirectory, $"CPU2017.*.{extension}", SearchOption.TopDirectoryOnly))
+                .Returns(new[] { resultFile });
+            this.mockFixture.Directory.Setup(dir => dir.GetFiles(resultDirectory, "CPU2017.*.log", SearchOption.TopDirectoryOnly))
+                .Returns(new[] { logFile });
+            this.mockFixture.File.Setup(f => f.ReadAllTextAsync(resultFile, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(File.ReadAllText(Path.Combine(examples, $"SpecCpuIntSpeedExample.{extension}")));
+            this.mockFixture.File.Setup(f => f.ReadAllTextAsync(logFile, It.IsAny<CancellationToken>()))
+                .ReturnsAsync(File.ReadAllText(Path.Combine(examples, "SpecCpuSpeedCompletionExample.log")));
+
+            DateTime suiteEndTime = new DateTime(2026, 8, 22, 12, 0, 0, DateTimeKind.Utc);
+            this.mockFixture.ProcessManager.OnCreateProcess = (exe, arguments, workingDir) => new InMemoryProcess
+            {
+                StartInfo = new ProcessStartInfo { FileName = exe, Arguments = arguments },
+                ExitCode = 0,
+                ExitTime = suiteEndTime,
+                OnStart = () => true,
+                OnHasExited = () => true
+            };
+
+            using (TestSpecCpu2017Executor executor = new TestSpecCpu2017Executor(this.mockFixture.Dependencies, this.mockFixture.Parameters))
+            {
+                await executor.ExecuteAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+
+            Dictionary<string, DateTime> endTimes = this.mockFixture.Logger
+                .Where(entry => entry.Item2.Name == "SPECcpu.ScenarioResult")
+                .Select(entry => ((EventContext)entry.Item3).Properties)
+                .ToDictionary(properties => (string)properties["metricName"], properties => (DateTime)properties["scenarioEndTime"]);
+
+            Assert.AreEqual(new DateTime(2026, 7, 22, 5, 31, 50, DateTimeKind.Local).ToUniversalTime(), endTimes["SPECcpu-base-600.perlbench_s"]);
+            Assert.AreEqual(new DateTime(2026, 7, 22, 5, 58, 10, DateTimeKind.Local).ToUniversalTime(), endTimes["SPECcpu-peak-600.perlbench_s"]);
+            Assert.AreEqual(suiteEndTime, endTimes["SPECcpu-base-602.gcc_s"]);
+        }
+
         [TestCase("", 1)]
         [TestCase("available: 2 nodes (0-1)\nnode 0 cpus: 0 1\nnode 0 size: 16000 MB\nnode 0 free: 12000 MB\nnode 1 cpus: 2 3\nnode 1 size: 16000 MB", 0)]
         [TestCase("available: 1 nodes (0)\nnode 0 cpus: 8 9 10 11\nnode 0 size: 16000 MB\nnode 0 free: 12000 MB", 0)]

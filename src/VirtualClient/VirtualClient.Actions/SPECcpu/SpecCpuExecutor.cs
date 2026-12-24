@@ -674,6 +674,15 @@ namespace VirtualClient.Actions
                     this.GetResultsFileSearchPattern(extension),
                     SearchOption.TopDirectoryOnly);
 
+                string log = string.Empty;
+                foreach (string logFile in this.fileSystem.Directory.GetFiles(
+                    this.ResultsDirectory,
+                    this.GetResultsFileSearchPattern("log"),
+                    SearchOption.TopDirectoryOnly))
+                {
+                    log += await this.fileSystem.File.ReadAllTextAsync(logFile, cancellationToken);
+                }
+
                 int metricCount = 0;
                 foreach (string file in outputFiles)
                 {
@@ -682,19 +691,33 @@ namespace VirtualClient.Actions
 
                     MetricsParser parser = this.CreateMetricsParser(results.Value, useCsv);
                     IList<Metric> metrics = parser.Parse();
+                    string rawFile = Path.ChangeExtension(file, ".rsf");
+                    string rawResults = string.Empty;
+                    if (this.fileSystem.File.Exists(rawFile))
+                    {
+                        rawResults = await this.fileSystem.File.ReadAllTextAsync(rawFile, cancellationToken);
+                    }
 
                     metrics.LogConsole(this.Scenario, "SPECcpu");
                     metricCount += metrics.Count;
-                    metrics.ToList().ForEach(m => m.Categorization = $"{this.SpecProfile}-{this.tuning}");
 
                     foreach (Metric metric in metrics)
                     {
+                        metric.Categorization = $"{this.SpecProfile}-{this.tuning}";
+
+                        DateTime? endTime = SpecCpuMetricsParser.GetBenchmarkEndTime(metric.Name, rawResults, log);
+                        if (endTime == null)
+                        {
+                            // No benchmark completion time was recorded. Use the time the whole suite finished.
+                            endTime = process.ExitTime;
+                        }
+
                         this.Logger.LogMetric(
                             metric,
                             toolName: "SPECcpu",
                             scenarioName: this.Scenario,
                             process.StartTime,
-                            process.ExitTime,
+                            endTime.Value,
                             commandArguments,
                             telemetryContext,
                             this.Tags);

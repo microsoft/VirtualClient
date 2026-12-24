@@ -7,6 +7,7 @@ namespace VirtualClient.Actions
     using System.Collections.Generic;
     using System.Data;
     using System.Diagnostics.CodeAnalysis;
+    using System.Globalization;
     using System.Linq;
     using System.Text.RegularExpressions;
     using global::VirtualClient;
@@ -26,6 +27,8 @@ namespace VirtualClient.Actions
         private static readonly Regex SummaryMetricRegex = new Regex(
             @"^(?:Est\.\s+)?SPEC(?<suite>Rate|speed)(?:\(R\))?(?<version>\d{4})_(?<type>fp|int)_(?<tuning>base|peak)$",
             RegexOptions.IgnoreCase);
+
+        private static readonly Regex BenchmarkMetricRegex = new Regex(@"^SPECcpu-(?<tuning>base|peak)-(?<benchmark>\d+\.[\w-]+)$");
 
         private bool isCsv;
 
@@ -86,6 +89,51 @@ namespace VirtualClient.Actions
             }
         }
 
+        /// <summary>
+        /// Returns the UTC time at which the benchmark for the metric completed, or null if it was not recorded
+        /// (e.g. suite summary metrics).
+        /// </summary>
+        /// <param name="metricName">The metric name (e.g. SPECcpu-base-502.gcc_r).</param>
+        /// <param name="rawResults">The contents of the SPEC raw results (.rsf) file.</param>
+        /// <param name="log">The contents of the runcpu log.</param>
+        internal static DateTime? GetBenchmarkEndTime(string metricName, string rawResults, string log)
+        {
+            Match metric = SpecCpuMetricsParser.BenchmarkMetricRegex.Match(metricName);
+            if (!metric.Success)
+            {
+                return null;
+            }
+
+            string benchmark = metric.Groups["benchmark"].Value;
+            DateTime? endTime = null;
+
+            if (metric.Groups["tuning"].Value == "base")
+            {
+                // Base score: 1. raw results, 2. log.
+                endTime = GetRawEndTime(rawResults, benchmark, "base");
+                if (endTime == null)
+                {
+                    endTime = GetLogEndTime(log, benchmark, "base");
+                }
+            }
+            else if (metric.Groups["tuning"].Value == "peak")
+            {
+                // Peak score: 1. raw results, 2. base score's time if peak reused the base result, 3. log.
+                endTime = GetRawEndTime(rawResults, benchmark, "peak");
+                if (endTime == null && PeakReusesBase(rawResults, benchmark))
+                {
+                    endTime = GetBenchmarkEndTime($"SPECcpu-base-{benchmark}", rawResults, log);
+                }
+
+                if (endTime == null)
+                {
+                    endTime = GetLogEndTime(log, benchmark, "peak");
+                }
+            }
+
+            return endTime;
+        }
+
         /// <inheritdoc/>
         protected override void Preprocess()
         {
@@ -127,6 +175,37 @@ namespace VirtualClient.Actions
 
             this.Sections.Add(nameof(this.SpecCpu), this.PreprocessedText.Substring(0, summarySection.Index));
             this.Sections.Add(nameof(this.SpecCpuSummary), this.PreprocessedText.Substring(summarySection.Index));
+        }
+
+        // e.g. 502.gcc_r is written as 502_gcc_r in the raw results.
+        private static string RawName(string benchmark) => benchmark.Replace('.', '_');
+
+        // 'basepeak: 1' means that peak was not run and the base result was reused. Example:
+        // spec.cpu2017.results.502_gcc_r.base.000.basepeak: 1
+        private static bool PeakReusesBase(string rawResults, string benchmark)
+        {
+            return Regex.IsMatch(rawResults, $@"\.{RawName(benchmark)}\.base\.\d+\.basepeak:\s*1\b");
+        }
+
+        // Latest iteration in the raw results (SPECrate only), in Unix seconds. Example:
+        // spec.cpu2017.results.503_bwaves_r.base.000.rate_end: 1708727981.03148
+        private static DateTime? GetRawEndTime(string rawResults, string benchmark, string tuning)
+        {
+            return Regex.Matches(rawResults, $@"\.{RawName(benchmark)}\.{tuning}\.\d+\.rate_end:\s*([1-9]\d{{0,10}}(\.\d+)?)")
+                .Max(match => (DateTime?)DateTime.UnixEpoch.AddTicks(
+                    (long)(decimal.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) * TimeSpan.TicksPerSecond)));
+        }
+
+        // Latest measured (non-training) copy/iteration in the runcpu log, in local time. Example:
+        // Copy 0 of 600.perlbench_s (base refspeed) run 1 finished at 2017-02-14 05:26:37. Total elapsed time: 26.3662
+        private static DateTime? GetLogEndTime(string log, string benchmark, string tuning)
+        {
+            return Regex.Matches(log, $@"Copy \d+ of {Regex.Escape(benchmark)} \({tuning} ref\w*\) run \d+ finished at (\d{{4}}-\d\d-\d\d \d\d:\d\d:\d\d)")
+                .Max(match => (DateTime?)DateTime.ParseExact(
+                    match.Groups[1].Value,
+                    "yyyy-MM-dd HH:mm:ss",
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeLocal | DateTimeStyles.AdjustToUniversal));
         }
 
         private void ParseSpecCpuResult()

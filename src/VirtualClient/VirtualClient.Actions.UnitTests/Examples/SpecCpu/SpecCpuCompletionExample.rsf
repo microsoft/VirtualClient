@@ -1,0 +1,5 @@
+spec.cpu2017.results.500_perlbench_r.base.001.rate_end: 1787398800.123456
+spec.cpu2017.results.500_perlbench_r.base.000.rate_end: 1787398700.012345
+spec.cpu2017.results.500_perlbench_r.peak.000.rate_end: 1787402400.98765
+spec.cpu2017.results.502_gcc_r.base.000.basepeak: 1
+spec.cpu2017.results.505_mcf_r.base.000.rate_end: 0
