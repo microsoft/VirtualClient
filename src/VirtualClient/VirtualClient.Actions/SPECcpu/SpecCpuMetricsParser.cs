@@ -116,7 +116,7 @@ namespace VirtualClient.Actions
                     endTime = GetLogEndTime(log, benchmark, "base");
                 }
             }
-            else
+            else if (metric.Groups["tuning"].Value == "peak")
             {
                 // Peak score: 1. raw results, 2. base score's time if peak reused the base result, 3. log.
                 endTime = GetRawEndTime(rawResults, benchmark, "peak");
