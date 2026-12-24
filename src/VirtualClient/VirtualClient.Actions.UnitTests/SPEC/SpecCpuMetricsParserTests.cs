@@ -23,13 +23,13 @@ namespace VirtualClient.Actions
         public void SpecCpuMetricsParserReadsSpeedCompletionTimesFromRuncpuLog()
         {
             string log = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "test_examples", "SpecCpu", "SpecCpuSpeedCompletionExample.log"));
-            Dictionary<string, DateTime> endTimes = new Dictionary<string, DateTime>();
 
-            SpecCpuMetricsParser.ParseBenchmarkEndTimes(log, endTimes, rawResults: false);
-
-            Assert.AreEqual(2, endTimes.Count);
-            Assert.AreEqual(new DateTime(2026, 7, 22, 5, 31, 50, DateTimeKind.Local).ToUniversalTime(), endTimes["SPECcpu-base-600.perlbench_s"]);
-            Assert.AreEqual(new DateTime(2026, 7, 22, 5, 58, 10, DateTimeKind.Local).ToUniversalTime(), endTimes["SPECcpu-peak-600.perlbench_s"]);
+            Assert.AreEqual(
+                new DateTime(2026, 7, 22, 5, 31, 50, DateTimeKind.Local).ToUniversalTime(),
+                SpecCpuMetricsParser.GetBenchmarkEndTime("SPECcpu-base-600.perlbench_s", string.Empty, log));
+            Assert.AreEqual(
+                new DateTime(2026, 7, 22, 5, 58, 10, DateTimeKind.Local).ToUniversalTime(),
+                SpecCpuMetricsParser.GetBenchmarkEndTime("SPECcpu-peak-600.perlbench_s", string.Empty, log));
         }
 
         [TestCase(

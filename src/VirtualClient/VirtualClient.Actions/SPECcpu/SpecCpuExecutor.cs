@@ -674,7 +674,15 @@ namespace VirtualClient.Actions
                     this.GetResultsFileSearchPattern(extension),
                     SearchOption.TopDirectoryOnly);
 
-                Dictionary<string, DateTime> logEndTimes = null;
+                string log = string.Empty;
+                foreach (string logFile in this.fileSystem.Directory.GetFiles(
+                    this.ResultsDirectory,
+                    this.GetResultsFileSearchPattern("log"),
+                    SearchOption.TopDirectoryOnly))
+                {
+                    log += await this.fileSystem.File.ReadAllTextAsync(logFile, cancellationToken);
+                }
+
                 int metricCount = 0;
                 foreach (string file in outputFiles)
                 {
@@ -683,33 +691,10 @@ namespace VirtualClient.Actions
 
                     MetricsParser parser = this.CreateMetricsParser(results.Value, useCsv);
                     IList<Metric> metrics = parser.Parse();
-                    Dictionary<string, DateTime> rawEndTimes = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
                     string rawFile = Path.ChangeExtension(file, ".rsf");
-                    string rawResults = null;
-                    if (this.fileSystem.File.Exists(rawFile))
-                    {
-                        rawResults = await this.fileSystem.File.ReadAllTextAsync(rawFile, cancellationToken);
-                        SpecCpuMetricsParser.ParseBenchmarkEndTimes(rawResults, rawEndTimes, rawResults: true);
-                    }
-
-                    if (logEndTimes == null && metrics.Any(metric => metric.Name.StartsWith("SPECcpu-", StringComparison.OrdinalIgnoreCase)
-                        && !rawEndTimes.ContainsKey(metric.Name)))
-                    {
-                        logEndTimes = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
-                        foreach (string logFile in this.fileSystem.Directory.GetFiles(
-                            this.ResultsDirectory,
-                            this.GetResultsFileSearchPattern("log"),
-                            SearchOption.TopDirectoryOnly))
-                        {
-                            string log = await this.fileSystem.File.ReadAllTextAsync(logFile, cancellationToken);
-                            SpecCpuMetricsParser.ParseBenchmarkEndTimes(log, logEndTimes, rawResults: false);
-                        }
-                    }
-
-                    if (rawResults != null)
-                    {
-                        SpecCpuMetricsParser.ApplyBasePeakEndTimes(rawResults, rawEndTimes, logEndTimes);
-                    }
+                    string rawResults = this.fileSystem.File.Exists(rawFile)
+                        ? await this.fileSystem.File.ReadAllTextAsync(rawFile, cancellationToken)
+                        : string.Empty;
 
                     metrics.LogConsole(this.Scenario, "SPECcpu");
                     metricCount += metrics.Count;
@@ -717,18 +702,13 @@ namespace VirtualClient.Actions
                     foreach (Metric metric in metrics)
                     {
                         metric.Categorization = $"{this.SpecProfile}-{this.tuning}";
-                        if (rawEndTimes.TryGetValue(metric.Name, out DateTime endTime)
-                            || (logEndTimes != null && logEndTimes.TryGetValue(metric.Name, out endTime)))
-                        {
-                            metric.EndTime = endTime;
-                        }
 
                         this.Logger.LogMetric(
                             metric,
                             toolName: "SPECcpu",
                             scenarioName: this.Scenario,
                             process.StartTime,
-                            metric.EndTime == DateTime.MinValue ? process.ExitTime : metric.EndTime,
+                            SpecCpuMetricsParser.GetBenchmarkEndTime(metric.Name, rawResults, log) ?? process.ExitTime,
                             commandArguments,
                             telemetryContext,
                             this.Tags);
