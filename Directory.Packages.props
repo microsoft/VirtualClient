@@ -37,6 +37,6 @@
 		<PackageVersion Include="System.IO.Abstractions" Version="22.0.14" />
 		<PackageVersion Include="System.IO.FileSystem.AccessControl" Version="5.0.0" />
 		<PackageVersion Include="System.ServiceProcess.ServiceController" Version="10.0.16" />
-		<PackageVersion Include="YamlDotNet" Version="15.1.1" />
+		<PackageVersion Include="YamlDotNet" Version="18.1.2" />
 	</ItemGroup>
 </Project>

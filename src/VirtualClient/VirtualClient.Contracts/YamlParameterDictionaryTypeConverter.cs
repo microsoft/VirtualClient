@@ -31,7 +31,7 @@ namespace VirtualClient.Contracts
         /// <summary>
         /// Parses a parameter dictionary from the current parser context (e.g. metadata, parameters).
         /// </summary>
-        public object ReadYaml(IParser parser, Type type)
+        public object ReadYaml(IParser parser, Type type, ObjectDeserializer rootDeserializer)
         {
             IDictionary<string, IConvertible> parameters = new Dictionary<string, IConvertible>(StringComparer.OrdinalIgnoreCase);
 
@@ -76,7 +76,7 @@ namespace VirtualClient.Contracts
         /// <summary>
         /// Not implemented.
         /// </summary>
-        public void WriteYaml(IEmitter emitter, object value, Type type)
+        public void WriteYaml(IEmitter emitter, object value, Type type, ObjectSerializer serializer)
         {
             throw new NotImplementedException();
         }

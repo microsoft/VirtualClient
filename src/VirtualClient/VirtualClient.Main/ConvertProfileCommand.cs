@@ -3,6 +3,7 @@
 
 namespace VirtualClient
 {
+    using System;
     using System.Collections.Generic;
     using System.IO;
     using System.IO.Abstractions;
@@ -16,7 +17,9 @@ namespace VirtualClient
     using Newtonsoft.Json.Converters;
     using VirtualClient.Common.Contracts;
     using VirtualClient.Common.Extensions;
+    using VirtualClient.Common.Telemetry;
     using VirtualClient.Contracts;
+    using VirtualClient.Logging;
 
     /// <summary>
     /// Command converts the profile(s) specified from 1 format to another
@@ -69,14 +72,20 @@ namespace VirtualClient
                 foreach (string filePath in profiles)
                 {
                     string profileName = Path.GetFileName(filePath);
+                    string fileExtension = Path.GetExtension(filePath);
+
+                    ConsoleLogger.Default.LogMessage($"Convert : {filePath}", EventContext.Persisted());
+
                     ExecutionProfile profile = await this.InitializeProfileAsync(filePath, dependencies, cancellationToken);
 
                     if (profile.ProfileFormat == "JSON")
                     {
+                        ConsoleLogger.Default.LogMessage($"To      : {filePath.Replace(fileExtension, ".yml")}", EventContext.Persisted());
                         await this.SerializeToYamlAsync(dependencies, profileName, profile);
                     }
                     else if (profile.ProfileFormat == "YAML")
                     {
+                        ConsoleLogger.Default.LogMessage($"To      : {filePath.Replace(fileExtension, ".json")}", EventContext.Persisted());
                         await this.SerializeToJsonAsync(dependencies, profileName, profile);
                     }
                 }
@@ -91,10 +100,15 @@ namespace VirtualClient
         protected override IServiceCollection InitializeDependencies(string[] args, PlatformSpecifics platformSpecifics)
         {
             IServiceCollection dependencies = new ServiceCollection();
+            ISystemManagement systemManagement = DependencyFactory.CreateSystemManager(
+                Environment.MachineName,
+                Guid.NewGuid().ToString(),
+                platformSpecifics);
 
             dependencies.AddSingleton<PlatformSpecifics>(platformSpecifics);
-            dependencies.AddSingleton<IFileSystem>(new FileSystem());
+            dependencies.AddSingleton<IFileSystem>(systemManagement.FileSystem);
             dependencies.AddSingleton<ILogger>(NullLogger.Instance);
+            dependencies.AddSingleton<ISystemManagement>(systemManagement);
 
             return dependencies;
         }

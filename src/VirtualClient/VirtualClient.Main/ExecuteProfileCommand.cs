@@ -467,8 +467,6 @@ namespace VirtualClient
 
             if (!cancellationToken.IsCancellationRequested)
             {
-                ConsoleLogger.Default.LogMessage($"Execution Profile: {Path.GetFileNameWithoutExtension(path)}", EventContext.Persisted());
-
                 IFileSystem fileSystem = dependencies.GetService<IFileSystem>();
                 string profileContent = (await fileSystem.File.ReadAllTextAsync(path)).Trim();
 
@@ -503,6 +501,8 @@ namespace VirtualClient
             List<ExecutionProfileDescriptor> profiles = new List<ExecutionProfileDescriptor>();
             foreach (string path in profilePaths)
             {
+                ConsoleLogger.Default.LogMessage($"Execution Profile: {Path.GetFileNameWithoutExtension(path)}", EventContext.Persisted());
+
                 ExecutionProfile profile = await this.InitializeProfileAsync(path, dependencies, cancellationToken);
                 profiles.Add(new ExecutionProfileDescriptor(path, profile));
             }
@@ -513,6 +513,8 @@ namespace VirtualClient
             if (this.ContentStore != null || this.ProxyApiUri != null)
             {
                 string fileUploadMonitorProfilePath = systemManagement.PlatformSpecifics.GetProfilePath(ExecuteProfileCommand.FileUploadMonitorProfile);
+                ConsoleLogger.Default.LogMessage($"Execution Profile: {Path.GetFileNameWithoutExtension(fileUploadMonitorProfilePath)}", EventContext.Persisted());
+
                 ExecutionProfile fileUploadMonitorProfile = await this.InitializeProfileAsync(fileUploadMonitorProfilePath, dependencies, cancellationToken);
                 profiles.Add(new ExecutionProfileDescriptor(ExecuteProfileCommand.FileUploadMonitorProfile, fileUploadMonitorProfile));
             }
