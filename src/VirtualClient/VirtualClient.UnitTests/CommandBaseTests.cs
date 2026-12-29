@@ -308,6 +308,70 @@ namespace VirtualClient.UnitTests
         }
 
         [Test]
+        [Order(23)]
+        public void ApplicationEnsuresContainmentOfTheStateDirectoryForSecurityOnUnixPlatforms()
+        {
+            this.SetupTest(PlatformID.Unix, Architecture.X64);
+
+            List<string> unsupportedDirectories = new List<string>
+            {
+                "/home/user/state_dir_not_contained",
+                "/etc/any_app",
+                "/etc/docker",
+                "/etc/kubernetes",
+                "/etc/passwd",
+                "/run/any_app",
+                "/var/cache/any_app",
+                "/var/lib"
+            };
+
+            PlatformSpecifics platformSpecifics = new PlatformSpecifics(PlatformID.Unix, Architecture.X64, "/home/user/virtualclient", true);
+            foreach (string directory in unsupportedDirectories)
+            {
+                platformSpecifics.StateDirectory = directory;
+
+                NotSupportedException exception = Assert.Throws<NotSupportedException>(() => this.ValidatePathContainment(platformSpecifics));
+                Assert.IsTrue(exception.Message.Contains(
+                    "For security/containment the state directory cannot be outside of the Virtual Client root directory.",
+                    StringComparison.Ordinal),
+                    $"Offending Path: {directory}");
+            }
+        }
+
+        [Test]
+        [Order(24)]
+        public void ApplicationEnsuresContainmentOfTheStateDirectoryForSecurityOnWindowsPlatforms()
+        {
+            this.SetupTest(PlatformID.Win32NT, Architecture.X64);
+
+            List<string> unsupportedDirectories = new List<string>
+            {
+                "C:\\Users\\User\\state_dir_not_contained",
+                "C:\\Users\\User\\.docker",
+                "C:\\Users\\User\\.vscode",
+                "C:\\Users\\User\\AppData\\Local",
+                "C:\\ProgramData\\Any_App",
+                "C:\\ProgramData\\Docker\\config",
+                "C:\\ProgramData\\containerd",
+                "C:\\Program Files\\Any_App",
+                "C:\\Program Files (x86)\\Any_App",
+                "C:\\actions-runner\\_work\\"
+            };
+
+            PlatformSpecifics platformSpecifics = new PlatformSpecifics(PlatformID.Win32NT, Architecture.X64, "C:\\Users\\User\\virtualclient", false);
+            foreach (string directory in unsupportedDirectories)
+            {
+                platformSpecifics.StateDirectory = directory;
+
+                NotSupportedException exception = Assert.Throws<NotSupportedException>(() => this.ValidatePathContainment(platformSpecifics));
+                Assert.IsTrue(exception.Message.Contains(
+                    "For security/containment the state directory cannot be outside of the Virtual Client root directory.",
+                    StringComparison.Ordinal),
+                    $"Offending Path: {directory}");
+            }
+        }
+
+        [Test]
         [Order(9)]
         [TestCase(PlatformID.Unix, Architecture.X64)]
         [TestCase(PlatformID.Unix, Architecture.Arm64)]
@@ -569,6 +633,11 @@ namespace VirtualClient.UnitTests
             public IList<ILoggerProvider> CreateLogger(IServiceCollection dependencies)
             {
                 return base.InitializeLoggerProviders(dependencies, null);
+            }
+
+            public new void ValidatePathContainment(PlatformSpecifics platformSpecifics)
+            {
+                base.ValidatePathContainment(platformSpecifics);
             }
 
             protected override Task<int> ExecuteAsync(string[] args, IServiceCollection dependencies, CancellationTokenSource cancellationTokenSource)

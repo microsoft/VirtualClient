@@ -11,20 +11,16 @@ namespace VirtualClient
     using System.IO;
     using System.IO.Abstractions;
     using System.Linq;
-    using System.Net;
     using System.Reflection;
     using System.Runtime.InteropServices;
     using System.Security.Cryptography.X509Certificates;
     using System.Text.RegularExpressions;
     using System.Threading;
     using System.Threading.Tasks;
-    using Azure.Messaging.EventHubs.Producer;
-    using Azure.Storage.Blobs.Models;
     using Microsoft.Extensions.Configuration;
     using Microsoft.Extensions.DependencyInjection;
     using Microsoft.Extensions.Logging;
     using Microsoft.Extensions.Logging.Abstractions;
-    using Org.BouncyCastle.Asn1.X509;
     using VirtualClient.Cleanup;
     using VirtualClient.Common;
     using VirtualClient.Common.Extensions;
@@ -352,6 +348,11 @@ namespace VirtualClient
                 // or by using environment variables. This is used in scenarios where VC may be used as a base for other
                 // applications that want to have a shared resource + dependency directories.
                 this.EvaluateDirectoryPathOverrides(platformSpecifics);
+
+                // Security:
+                // For security reasons, certain directories cannot be outside of the Virtual Client application root directory.
+                // This prevents malicious users from overwriting unintended directories/files on the system.
+                this.ValidatePathContainment(platformSpecifics);
                 this.SetEnvironmentVariables(platformSpecifics);
 
                 ComponentTypeCache.Instance.LoadComponentTypes(AppDomain.CurrentDomain.BaseDirectory);
@@ -809,7 +810,7 @@ namespace VirtualClient
 
             // Ensure the core/fundamental directories exist.
             this.CreateCoreDirectories(platformSpecifics, systemManagement.FileSystem);
-            
+
             IServiceCollection dependencies = new ServiceCollection();
             dependencies.AddSingleton<PlatformSpecifics>(platformSpecifics);
             dependencies.AddSingleton<IApiManager>(apiManager);
@@ -906,9 +907,9 @@ namespace VirtualClient
                 if (this.ContentStore != null)
                 {
                     IBlobManager contentBlobManager = DependencyFactory.CreateBlobManager(
-                        DependencyStore.Content, 
-                        this.ContentStore, 
-                        certificateManager, 
+                        DependencyStore.Content,
+                        this.ContentStore,
+                        certificateManager,
                         platformSpecifics);
 
                     blobStores.Add(contentBlobManager);
@@ -1080,6 +1081,27 @@ namespace VirtualClient
             MetadataContract.Persist(safeMetadata, MetadataContract.DefaultCategory);
         }
 
+        /// <summary>
+        /// Validates that sensitive directories used by the Virtual Client are contained within the
+        /// application root directory.
+        /// </summary>
+        /// <param name="platformSpecifics">Provides platform-specific information.</param>
+        /// <exception cref="NotSupportedException">One or more sensitive directories are not contained within the application root directory.</exception>
+        protected void ValidatePathContainment(PlatformSpecifics platformSpecifics)
+        {
+            // Security:
+            // For security reasons, certain directories cannot be outside of the Virtual Client application root directory.
+            // This prevents malicious users from overwriting unintended directories/files on the system.
+            string virtualClientRootDirectory = platformSpecifics.CurrentDirectory;
+
+            if (!platformSpecifics.StateDirectory.StartsWith(virtualClientRootDirectory, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new NotSupportedException(
+                    $"The specified state directory '{platformSpecifics.StateDirectory}' is not contained within the Virtual Client root directory '{platformSpecifics.CurrentDirectory}'. " +
+                    $"For security/containment the state directory cannot be outside of the Virtual Client root directory. Please specify a state directory that is contained within the Virtual Client root directory.");
+            }
+        }
+
         private static void AddConsoleLogging(List<ILoggerProvider> loggerProviders, LogLevel level)
         {
             loggerProviders.Add(new VirtualClient.Logging.ConsoleLoggerProvider(level)
@@ -1162,8 +1184,8 @@ namespace VirtualClient
         private static void AddFileLogging(List<ILoggerProvider> loggingProviders, string logDirectory, IConfiguration configuration, LogLevel level)
         {
             IEnumerable<ILoggerProvider> logProviders = DependencyFactory.CreateFileLoggerProviders(
-                logDirectory, 
-                FileLogSettings.Default(), 
+                logDirectory,
+                FileLogSettings.Default(),
                 level);
 
             if (logProviders?.Any() == true)
