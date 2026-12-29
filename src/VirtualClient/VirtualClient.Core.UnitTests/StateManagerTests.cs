@@ -167,6 +167,55 @@ namespace VirtualClient
             Assert.IsNull(actualState);
         }
 
+        [Test]
+        [TestCase("ExampleState")]
+        [TestCase("NetworkingWorkloadState")]
+        [TestCase("RebootState_AnyReason")]
+        [TestCase("any-state.v1_2")]
+        public void StateManagerAcceptsValidStateIds(string stateId)
+        {
+            Assert.IsTrue(StateManager.IsValidStateId(stateId));
+        }
+
+        [Test]
+        [TestCase(null)]
+        [TestCase("")]
+        [TestCase(" ")]
+        [TestCase(".")]
+        [TestCase("..")]
+        [TestCase("../../../etc/passwd")]
+        [TestCase("..\\..\\Windows\\win.ini")]
+        [TestCase("/etc/shadow")]
+        [TestCase("C:\\Windows\\win")]
+        [TestCase("c:anyfile")]
+        [TestCase("state\0id")]
+        [TestCase("state*")]
+        public void StateManagerRejectsInvalidStateIds(string stateId)
+        {
+            Assert.IsFalse(StateManager.IsValidStateId(stateId));
+        }
+
+        [Test]
+        [TestCase(PlatformID.Win32NT)]
+        [TestCase(PlatformID.Unix)]
+        public async Task StateManagerDoesNotAccessFilesOutsideOfTheStateDirectory(PlatformID platform)
+        {
+            this.SetupBehaviors(platform);
+            string stateId = platform == PlatformID.Unix ? "../../../etc/passwd" : "..\\..\\..\\Windows\\win.ini";
+
+            Assert.ThrowsAsync<ArgumentException>(() => this.stateManager.SaveStateAsync(stateId, JObject.Parse("{ \"any\": \"state\" }"), CancellationToken.None));
+            Assert.ThrowsAsync<ArgumentException>(() => this.stateManager.GetStateAsync(stateId, CancellationToken.None));
+            Assert.ThrowsAsync<ArgumentException>(() => this.stateManager.DeleteStateAsync(stateId, CancellationToken.None));
+
+            this.mockFixture.File.Verify(f => f.WriteAllTextAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+            this.mockFixture.File.Verify(f => f.ReadAllTextAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+            this.mockFixture.File.Verify(f => f.Delete(It.IsAny<string>()), Times.Never);
+
+            // The lock must be released so subsequent valid operations are not blocked.
+            this.mockFixture.File.Setup(file => file.Exists(It.IsAny<string>())).Returns(false);
+            Assert.IsNull(await this.stateManager.GetStateAsync("ValidState", CancellationToken.None));
+        }
+
         private void SetupBehaviors(PlatformID platform)
         {
             this.mockFixture.Setup(platform);

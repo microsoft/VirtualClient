@@ -237,5 +237,69 @@ namespace VirtualClient.Api
             Assert.IsNotNull(result);
             Assert.AreEqual(StatusCodes.Status400BadRequest, result.StatusCode);
         }
+
+        [Test]
+        [TestCase("../../../etc/passwd")]
+        [TestCase("..\\..\\Windows\\win.ini")]
+        [TestCase("/etc/shadow")]
+        [TestCase("C:\\Windows\\win")]
+        [TestCase("c:anyfile")]
+        [TestCase("subdir/state")]
+        [TestCase("..")]
+        [TestCase("state\0id")]
+        public async Task StateControllerRejectsPathTraversalStateIdsOnGet(string stateId)
+        {
+            BadRequestObjectResult result = await this.controller.GetStateAsync(stateId, CancellationToken.None) as BadRequestObjectResult;
+
+            Assert.IsNotNull(result);
+            Assert.AreEqual(StatusCodes.Status400BadRequest, result.StatusCode);
+            this.mockFixture.File.Verify(f => f.ReadAllTextAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Test]
+        [TestCase("../../../home/anyuser/.config/settings")]
+        [TestCase("..\\..\\..\\Users\\anyuser\\settings")]
+        [TestCase("/tmp/injected")]
+        public async Task StateControllerRejectsPathTraversalStateIdsOnCreate(string stateId)
+        {
+            BadRequestObjectResult result = await this.controller.CreateStateAsync(
+                stateId,
+                JObject.FromObject(this.mockState),
+                CancellationToken.None) as BadRequestObjectResult;
+
+            Assert.IsNotNull(result);
+            Assert.AreEqual(StatusCodes.Status400BadRequest, result.StatusCode);
+            this.mockFixture.FileStream.Verify(f => f.New(It.IsAny<string>(), It.IsAny<FileMode>(), It.IsAny<FileAccess>(), It.IsAny<FileShare>()), Times.Never);
+            this.mockFixture.Directory.Verify(d => d.CreateDirectory(It.IsAny<string>()), Times.Never);
+        }
+
+        [Test]
+        [TestCase("../../../home/anyuser/.config/settings")]
+        [TestCase("..\\..\\..\\Users\\anyuser\\settings")]
+        public async Task StateControllerRejectsPathTraversalStateIdsOnUpdate(string stateId)
+        {
+            Item<JObject> state = new Item<JObject>(stateId, JObject.FromObject(this.mockState));
+
+            BadRequestObjectResult result = await this.controller.UpdateStateAsync(
+                stateId,
+                state,
+                CancellationToken.None) as BadRequestObjectResult;
+
+            Assert.IsNotNull(result);
+            Assert.AreEqual(StatusCodes.Status400BadRequest, result.StatusCode);
+            this.mockFixture.FileStream.Verify(f => f.New(It.IsAny<string>(), It.IsAny<FileMode>(), It.IsAny<FileAccess>(), It.IsAny<FileShare>()), Times.Never);
+        }
+
+        [Test]
+        [TestCase("../../../home/anyuser/.config/settings")]
+        [TestCase("..\\..\\..\\Users\\anyuser\\settings")]
+        public async Task StateControllerRejectsPathTraversalStateIdsOnDelete(string stateId)
+        {
+            BadRequestObjectResult result = await this.controller.DeleteStateAsync(stateId, CancellationToken.None) as BadRequestObjectResult;
+
+            Assert.IsNotNull(result);
+            Assert.AreEqual(StatusCodes.Status400BadRequest, result.StatusCode);
+            this.mockFixture.File.Verify(f => f.Delete(It.IsAny<string>()), Times.Never);
+        }
     }
 }
