@@ -712,11 +712,18 @@ namespace VirtualClient.Actions
                             endTime = process.ExitTime;
                         }
 
+                        DateTime? startTime = SpecCpuMetricsParser.GetBenchmarkStartTime(metric.Name, rawResults, log);
+                        if (startTime == null || startTime > endTime)
+                        {
+                            // No usable benchmark start time was recorded. Use the time the whole suite started.
+                            startTime = process.StartTime;
+                        }
+
                         this.Logger.LogMetric(
                             metric,
                             toolName: "SPECcpu",
                             scenarioName: this.Scenario,
-                            process.StartTime,
+                            startTime.Value,
                             endTime.Value,
                             commandArguments,
                             telemetryContext,

@@ -921,7 +921,7 @@ namespace VirtualClient.Actions
 
         [TestCase("csv")]
         [TestCase("txt")]
-        public async Task SpecCpu2017ExecutorLogsBenchmarkCompletionTimesFromSpecResults(string extension)
+        public async Task SpecCpu2017ExecutorLogsBenchmarkStartAndCompletionTimesFromSpecResults(string extension)
         {
             this.SetupLinux();
             this.SetupInstalledAffinityRun(string.Empty);
@@ -945,7 +945,8 @@ namespace VirtualClient.Actions
                 .ReturnsAsync(File.ReadAllText(Path.Combine(examples, "SpecCpuCompletionExample.log")));
 
             DateTime suiteEndTime = new DateTime(2026, 8, 22, 12, 0, 0, DateTimeKind.Utc);
-            this.mockFixture.ProcessManager.OnCreateProcess = (exe, arguments, workingDir) => new InMemoryProcess
+            InMemoryProcess suiteProcess = null;
+            this.mockFixture.ProcessManager.OnCreateProcess = (exe, arguments, workingDir) => suiteProcess = new InMemoryProcess
             {
                 StartInfo = new ProcessStartInfo { FileName = exe, Arguments = arguments },
                 ExitCode = 0,
@@ -963,6 +964,10 @@ namespace VirtualClient.Actions
                 .Where(entry => entry.Item2.Name == "SPECcpu.ScenarioResult")
                 .Select(entry => ((EventContext)entry.Item3).Properties)
                 .ToDictionary(properties => (string)properties["metricName"], properties => (DateTime)properties["scenarioEndTime"]);
+            Dictionary<string, DateTime> startTimes = this.mockFixture.Logger
+                .Where(entry => entry.Item2.Name == "SPECcpu.ScenarioResult")
+                .Select(entry => ((EventContext)entry.Item3).Properties)
+                .ToDictionary(properties => (string)properties["metricName"], properties => (DateTime)properties["scenarioStartTime"]);
 
             Assert.AreEqual(DateTime.UnixEpoch.AddSeconds(1787398800).AddTicks(1234560), endTimes["SPECcpu-base-500.perlbench_r"]);
             Assert.AreEqual(DateTime.UnixEpoch.AddSeconds(1787402400).AddTicks(9876500), endTimes["SPECcpu-peak-500.perlbench_r"]);
@@ -970,11 +975,18 @@ namespace VirtualClient.Actions
             Assert.AreEqual(endTimes["SPECcpu-base-502.gcc_r"], endTimes["SPECcpu-peak-502.gcc_r"]);
             Assert.AreEqual(suiteEndTime, endTimes["SPECcpu-base-505.mcf_r"]);
             Assert.AreEqual(suiteEndTime, endTimes["SPECrate(R)2017_int_base"]);
+
+            Assert.AreEqual(DateTime.UnixEpoch.AddSeconds(1787398750.5), startTimes["SPECcpu-base-500.perlbench_r"]);
+            Assert.AreEqual(DateTime.UnixEpoch.AddSeconds(1787402300.75), startTimes["SPECcpu-peak-500.perlbench_r"]);
+            Assert.AreEqual(new DateTime(2026, 8, 22, 9, 4, 28, DateTimeKind.Local).ToUniversalTime(), startTimes["SPECcpu-base-502.gcc_r"]);
+            Assert.AreEqual(startTimes["SPECcpu-base-502.gcc_r"], startTimes["SPECcpu-peak-502.gcc_r"]);
+            Assert.AreEqual(suiteProcess.StartTime, startTimes["SPECcpu-base-505.mcf_r"]);
+            Assert.AreEqual(suiteProcess.StartTime, startTimes["SPECrate(R)2017_int_base"]);
         }
 
         [TestCase("csv")]
         [TestCase("txt")]
-        public async Task SpecCpu2017ExecutorLogsSpeedBenchmarkCompletionTimesFromRuncpuLog(string extension)
+        public async Task SpecCpu2017ExecutorLogsSpeedBenchmarkStartAndCompletionTimesFromRuncpuLog(string extension)
         {
             this.SetupLinux();
             this.SetupInstalledAffinityRun(string.Empty);
@@ -985,7 +997,7 @@ namespace VirtualClient.Actions
             string resultFile = this.mockFixture.Combine(resultDirectory, $"CPU2017.001.intspeed.{extension}");
             string logFile = this.mockFixture.Combine(resultDirectory, "CPU2017.001.log");
 
-            // SPECspeed raw results contain no completion timestamps, so they come from the runcpu log.
+            // SPECspeed raw results contain no start or completion timestamps, so they come from the runcpu log.
             this.mockFixture.Directory.Setup(dir => dir.GetFiles(resultDirectory, $"CPU2017.*.{extension}", SearchOption.TopDirectoryOnly))
                 .Returns(new[] { resultFile });
             this.mockFixture.Directory.Setup(dir => dir.GetFiles(resultDirectory, "CPU2017.*.log", SearchOption.TopDirectoryOnly))
@@ -996,7 +1008,8 @@ namespace VirtualClient.Actions
                 .ReturnsAsync(File.ReadAllText(Path.Combine(examples, "SpecCpuSpeedCompletionExample.log")));
 
             DateTime suiteEndTime = new DateTime(2026, 8, 22, 12, 0, 0, DateTimeKind.Utc);
-            this.mockFixture.ProcessManager.OnCreateProcess = (exe, arguments, workingDir) => new InMemoryProcess
+            InMemoryProcess suiteProcess = null;
+            this.mockFixture.ProcessManager.OnCreateProcess = (exe, arguments, workingDir) => suiteProcess = new InMemoryProcess
             {
                 StartInfo = new ProcessStartInfo { FileName = exe, Arguments = arguments },
                 ExitCode = 0,
@@ -1014,10 +1027,21 @@ namespace VirtualClient.Actions
                 .Where(entry => entry.Item2.Name == "SPECcpu.ScenarioResult")
                 .Select(entry => ((EventContext)entry.Item3).Properties)
                 .ToDictionary(properties => (string)properties["metricName"], properties => (DateTime)properties["scenarioEndTime"]);
+            Dictionary<string, DateTime> startTimes = this.mockFixture.Logger
+                .Where(entry => entry.Item2.Name == "SPECcpu.ScenarioResult")
+                .Select(entry => ((EventContext)entry.Item3).Properties)
+                .ToDictionary(properties => (string)properties["metricName"], properties => (DateTime)properties["scenarioStartTime"]);
 
             Assert.AreEqual(new DateTime(2026, 7, 22, 5, 31, 50, DateTimeKind.Local).ToUniversalTime(), endTimes["SPECcpu-base-600.perlbench_s"]);
             Assert.AreEqual(new DateTime(2026, 7, 22, 5, 58, 10, DateTimeKind.Local).ToUniversalTime(), endTimes["SPECcpu-peak-600.perlbench_s"]);
             Assert.AreEqual(suiteEndTime, endTimes["SPECcpu-base-602.gcc_s"]);
+
+            Assert.AreEqual(new DateTime(2026, 7, 22, 5, 28, 23, DateTimeKind.Local).ToUniversalTime(), startTimes["SPECcpu-base-600.perlbench_s"]);
+            Assert.AreEqual(new DateTime(2026, 7, 22, 5, 54, 45, DateTimeKind.Local).ToUniversalTime(), startTimes["SPECcpu-peak-600.perlbench_s"]);
+            Assert.AreEqual(suiteProcess.StartTime, startTimes["SPECcpu-base-602.gcc_s"]);
+
+            // The second run never finished, so its start time does not belong to the recorded end time.
+            Assert.AreEqual(suiteProcess.StartTime, startTimes["SPECcpu-base-605.mcf_s"]);
         }
 
         [TestCase("", 1)]
