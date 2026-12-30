@@ -6,6 +6,7 @@ namespace VirtualClient
     using System;
     using System.IO;
     using System.IO.Abstractions;
+    using System.Linq;
     using System.Reflection;
     using System.Threading;
     using System.Threading.Tasks;
@@ -22,6 +23,9 @@ namespace VirtualClient
     public class StateManager : IStateManager
     {
         private static readonly SemaphoreSlim LockSemaphore = new SemaphoreSlim(1);
+
+        // Platform-independent so that the same state ID is valid/invalid on every OS.
+        private static readonly char[] InvalidStateIdCharacters = new char[] { '/', '\\', ':', '*', '?', '"', '<', '>', '|' };
 
         private static readonly IAsyncPolicy DefaultRetryPolicy = Policy
             .Handle<IOException>()
@@ -167,15 +171,52 @@ namespace VirtualClient
         }
 
         /// <summary>
+        /// Returns true if the state ID provided can be safely used as the name of a state file
+        /// (i.e. it cannot be used to reference a file outside of the state directory).
+        /// </summary>
+        /// <param name="stateId">The ID of the state file/object.</param>
+        /// <returns>True if the state ID is valid, false if not.</returns>
+        public static bool IsValidStateId(string stateId)
+        {
+            return !string.IsNullOrWhiteSpace(stateId)
+                && stateId.Trim() != "."
+                && stateId.Trim() != ".."
+                && !stateId.Any(ch => char.IsControl(ch) || StateManager.InvalidStateIdCharacters.Contains(ch));
+        }
+
+        /// <summary>
+        /// Returns the full path and file name to the state file given the ID provided. The
+        /// path is guaranteed to be within the state directory.
+        /// </summary>
+        /// <param name="platformSpecifics">Provides platform-specific path information.</param>
+        /// <param name="stateId">The ID of the state file/object.</param>
+        /// <returns>The full path to the state file.</returns>
+        /// <exception cref="ArgumentException">The state ID contains path separators or other invalid characters.</exception>
+        public static string GetStateFilePath(PlatformSpecifics platformSpecifics, string stateId)
+        {
+            platformSpecifics.ThrowIfNull(nameof(platformSpecifics));
+
+            if (!StateManager.IsValidStateId(stateId))
+            {
+                throw new ArgumentException(
+                    $"Invalid state ID '{stateId}'. State IDs cannot be empty and cannot contain path separators, " +
+                    $"relative path segments or any of the following characters: {string.Join(' ', StateManager.InvalidStateIdCharacters)}",
+                    nameof(stateId));
+            }
+
+            // Example:
+            // C:\any\directory\VirtualClient.1.2.3.4\content\VirtualClient.exe
+            // C:\any\directory\VirtualClient.1.2.3.4\content\state\examplestate.json
+            return platformSpecifics.GetStatePath($"{stateId.ToLowerInvariant()}.json");
+        }
+
+        /// <summary>
         /// Returns the full path and file name to the state file given the ID provided.
         /// </summary>
         /// <param name="stateId">The ID of the state file/object.</param>
         protected virtual string GetStateFilePath(string stateId)
         {
-            // Example:
-            // C:\any\directory\VirtualClient.1.2.3.4\content\VirtualClient.exe
-            // C:\any\directory\VirtualClient.1.2.3.4\content\state\examplestate.json
-            return this.PlatformSpecifics.GetStatePath($"{stateId.ToLowerInvariant()}.json");
+            return StateManager.GetStateFilePath(this.PlatformSpecifics, stateId);
         }
     }
 }

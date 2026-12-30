@@ -124,6 +124,12 @@ namespace VirtualClient.Api
         public Task<IActionResult> CreateStateAsync(string stateId, [FromBody] JObject state, CancellationToken cancellationToken)
         {
             stateId.ThrowIfNullOrWhiteSpace(nameof(stateId));
+
+            if (!VirtualClient.StateManager.IsValidStateId(stateId))
+            {
+                return Task.FromResult<IActionResult>(this.CreateInvalidStateIdResponse(stateId));
+            }
+
             state.ThrowIfNull(nameof(state));
 
             IActionResult response = null;
@@ -198,6 +204,11 @@ namespace VirtualClient.Api
         {
             stateId.ThrowIfNullOrWhiteSpace(nameof(stateId));
 
+            if (!VirtualClient.StateManager.IsValidStateId(stateId))
+            {
+                return Task.FromResult<IActionResult>(this.CreateInvalidStateIdResponse(stateId));
+            }
+
             IActionResult response = null;
             EventContext telemetryContext = EventContext.Persisted()
                 .AddContext(nameof(stateId), stateId);
@@ -262,6 +273,11 @@ namespace VirtualClient.Api
         public Task<IActionResult> GetStateAsync(string stateId, CancellationToken cancellationToken)
         {
             stateId.ThrowIfNullOrWhiteSpace(nameof(stateId));
+
+            if (!VirtualClient.StateManager.IsValidStateId(stateId))
+            {
+                return Task.FromResult<IActionResult>(this.CreateInvalidStateIdResponse(stateId));
+            }
 
             IActionResult response = null;
             EventContext telemetryContext = new EventContext(Guid.NewGuid())
@@ -333,6 +349,12 @@ namespace VirtualClient.Api
         public Task<IActionResult> UpdateStateAsync(string stateId, [FromBody] Item<JObject> state, CancellationToken cancellationToken)
         {
             stateId.ThrowIfNullOrWhiteSpace(nameof(stateId));
+
+            if (!VirtualClient.StateManager.IsValidStateId(stateId))
+            {
+                return Task.FromResult<IActionResult>(this.CreateInvalidStateIdResponse(stateId));
+            }
+
             state.ThrowIfNull(nameof(state));
 
             IActionResult response = null;
@@ -398,7 +420,15 @@ namespace VirtualClient.Api
 
         private string GetStateFilePath(string stateId)
         {
-            return this.PlatformSpecifics.GetStatePath($"{stateId.ToLowerInvariant()}.json");
+            return VirtualClient.StateManager.GetStateFilePath(this.PlatformSpecifics, stateId);
+        }
+
+        private IActionResult CreateInvalidStateIdResponse(string stateId)
+        {
+            return this.BadRequest(this.CreateErrorResponse(
+                StatusCodes.Status400BadRequest,
+                "Bad Request",
+                $"Invalid state ID '{stateId}'. State IDs cannot contain path separators, relative path segments or other invalid file name characters."));
         }
 
         private ProblemDetails CreateErrorResponse(int statusCode, string title, string details)
